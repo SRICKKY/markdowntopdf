@@ -185,3 +185,28 @@ body {
 .markdown-body input[type="checkbox"] {
   margin-right: 0.45rem;
 }
+
+.markdown-body math {
+  overflow-wrap: normal;
+  word-break: normal;
+  font-family: math, "STIX Two Math", "Cambria Math", "Latin Modern Math", serif;
+  font-size: 1.12em;
+}
+
+.markdown-body math[display="block"] {
+  display: block;
+  margin: 1.25rem auto;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+.markdown-body math[display="inline"] {
+  display: inline;
+  padding: 0 0.08em;
+}
+
+.markdown-body annotation {
+  display: none;
+}

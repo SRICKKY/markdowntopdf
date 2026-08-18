@@ -1,9 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeSanitize from "rehype-sanitize";
 import { DEFAULT_MARKDOWN } from "@/lib/default-markdown";
 import {
   downloadPreviewPdf,
@@ -12,6 +9,7 @@ import {
 import ExportProgressModal from "@/components/ExportProgressModal";
 
 const MARKDOWN_STORAGE_KEY = "markdowntopdf:content";
+const RENDER_DEBOUNCE_MS = 200;
 
 export default function MarkdownWorkspace() {
   const [markdown, setMarkdown] = useState(DEFAULT_MARKDOWN);
@@ -23,6 +21,8 @@ export default function MarkdownWorkspace() {
     total: 0,
   });
   const [error, setError] = useState<string | null>(null);
+  const [previewHtml, setPreviewHtml] = useState("");
+  const [isRendering, setIsRendering] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,6 +46,49 @@ export default function MarkdownWorkspace() {
     } catch {
       // Ignore quota / storage write failures
     }
+  }, [markdown, hasLoadedStorage]);
+
+  useEffect(() => {
+    if (!hasLoadedStorage) return;
+
+    if (!markdown.trim()) {
+      setPreviewHtml("");
+      setIsRendering(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsRendering(true);
+      try {
+        const response = await fetch("/api/render", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ markdown }),
+          signal: controller.signal,
+        });
+        const data = (await response.json()) as { html?: string; error?: string };
+        if (!response.ok || typeof data.html !== "string") {
+          throw new Error(data.error || "Could not render markdown");
+        }
+        setPreviewHtml(data.html);
+        setError(null);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(
+          err instanceof Error ? err.message : "Could not render markdown",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsRendering(false);
+        }
+      }
+    }, RENDER_DEBOUNCE_MS);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [markdown, hasLoadedStorage]);
 
   const handleDownloadPdf = async () => {
@@ -95,7 +138,7 @@ export default function MarkdownWorkspace() {
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={isExporting || !markdown.trim()}
+              disabled={isExporting || !previewHtml.trim()}
               className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <DownloadIcon className="h-4 w-4" />
@@ -133,26 +176,29 @@ export default function MarkdownWorkspace() {
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Preview
             </h2>
-            <span className="text-xs text-[var(--muted)]">Live</span>
+            <span className="text-xs text-[var(--muted)]">
+              {isRendering ? "Rendering" : "Live"}
+            </span>
           </div>
           <div className="min-h-0 flex-1 overflow-auto px-4 py-6 sm:px-8 sm:py-8">
-            <article
-              ref={previewRef}
-              className="markdown-body mx-auto w-full max-w-3xl overflow-visible rounded-xl bg-white px-6 py-8 shadow-[0_1px_0_rgba(20,32,40,0.04),0_18px_40px_-28px_rgba(20,32,40,0.35)] sm:px-10 sm:py-10"
-            >
-              {markdown.trim() ? (
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  rehypePlugins={[rehypeSanitize]}
-                >
-                  {markdown}
-                </ReactMarkdown>
-              ) : (
+            {markdown.trim() && previewHtml ? (
+              <article
+                ref={previewRef}
+                className="markdown-body mx-auto w-full max-w-3xl overflow-visible rounded-xl bg-white px-6 py-8 shadow-[0_1px_0_rgba(20,32,40,0.04),0_18px_40px_-28px_rgba(20,32,40,0.35)] sm:px-10 sm:py-10"
+                dangerouslySetInnerHTML={{ __html: previewHtml }}
+              />
+            ) : (
+              <article
+                ref={previewRef}
+                className="markdown-body mx-auto w-full max-w-3xl overflow-visible rounded-xl bg-white px-6 py-8 shadow-[0_1px_0_rgba(20,32,40,0.04),0_18px_40px_-28px_rgba(20,32,40,0.35)] sm:px-10 sm:py-10"
+              >
                 <p className="text-[var(--muted)] italic">
-                  Your preview will appear here.
+                  {markdown.trim()
+                    ? "Rendering preview…"
+                    : "Your preview will appear here."}
                 </p>
-              )}
-            </article>
+              </article>
+            )}
           </div>
         </section>
       </main>
