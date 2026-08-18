@@ -25,6 +25,8 @@ function paintCloneWithComputedStyles(source: HTMLElement, clone: HTMLElement) {
     const dstNode = cloneNodes[index];
     if (!dstNode) return;
 
+    if (srcNode.closest("math")) return;
+
     const computed = getComputedStyle(srcNode);
     dstNode.style.color = computed.color;
     dstNode.style.backgroundColor =
