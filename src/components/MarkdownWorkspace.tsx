@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
@@ -14,7 +14,15 @@ import {
 import ExportProgressModal from "@/components/ExportProgressModal";
 
 const MARKDOWN_STORAGE_KEY = "markdowntopdf:content";
+const SPLIT_STORAGE_KEY = "markdowntopdf:split";
+const DEFAULT_SPLIT = 50;
+const MIN_SPLIT = 22;
+const MAX_SPLIT = 78;
 const remarkPlugins = [remarkGfm, remarkBreaks];
+
+function clampSplit(value: number) {
+  return Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, value));
+}
 
 export default function MarkdownWorkspace() {
   const [markdown, setMarkdown] = useState(DEFAULT_MARKDOWN);
@@ -26,7 +34,10 @@ export default function MarkdownWorkspace() {
     total: 0,
   });
   const [error, setError] = useState<string | null>(null);
+  const [splitPercent, setSplitPercent] = useState(DEFAULT_SPLIT);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  const splitContainerRef = useRef<HTMLElement>(null);
   const previewMarkdown = useMemo(
     () => preserveExtraBlankLines(markdown),
     [markdown],
@@ -37,6 +48,14 @@ export default function MarkdownWorkspace() {
       const saved = localStorage.getItem(MARKDOWN_STORAGE_KEY);
       if (saved !== null) {
         setMarkdown(saved);
+      }
+
+      const savedSplit = localStorage.getItem(SPLIT_STORAGE_KEY);
+      if (savedSplit !== null) {
+        const parsed = Number.parseFloat(savedSplit);
+        if (Number.isFinite(parsed)) {
+          setSplitPercent(clampSplit(parsed));
+        }
       }
     } catch {
       // Ignore storage access errors (private mode, disabled storage, etc.)
@@ -54,6 +73,77 @@ export default function MarkdownWorkspace() {
       // Ignore quota / storage write failures
     }
   }, [markdown, hasLoadedStorage]);
+
+  useEffect(() => {
+    if (!hasLoadedStorage) return;
+
+    try {
+      localStorage.setItem(SPLIT_STORAGE_KEY, String(splitPercent));
+    } catch {
+      // Ignore quota / storage write failures
+    }
+  }, [splitPercent, hasLoadedStorage]);
+
+  useEffect(() => {
+    if (!isDraggingSplit) return;
+
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+    };
+  }, [isDraggingSplit]);
+
+  const updateSplitFromClientX = (clientX: number) => {
+    const container = splitContainerRef.current;
+    if (!container) return;
+
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    setSplitPercent(clampSplit(((clientX - rect.left) / rect.width) * 100));
+  };
+
+  const handleSplitPointerDown = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    setIsDraggingSplit(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateSplitFromClientX(event.clientX);
+  };
+
+  const handleSplitPointerMove = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (!isDraggingSplit) return;
+    updateSplitFromClientX(event.clientX);
+  };
+
+  const handleSplitPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingSplit) return;
+    setIsDraggingSplit(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleSplitKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setSplitPercent((value) => clampSplit(value - 2));
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setSplitPercent((value) => clampSplit(value + 2));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setSplitPercent(DEFAULT_SPLIT);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     const element = previewRef.current;
@@ -112,8 +202,16 @@ export default function MarkdownWorkspace() {
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-2 lg:overflow-hidden">
-        <section className="flex min-h-[70dvh] flex-col border-b border-[var(--line)] lg:min-h-0 lg:border-b-0 lg:border-r">
+      <main
+        ref={splitContainerRef}
+        className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col lg:min-h-0 lg:flex-row lg:overflow-hidden"
+        style={
+          {
+            "--editor-split": `${splitPercent}%`,
+          } as CSSProperties
+        }
+      >
+        <section className="flex min-h-[70dvh] w-full flex-col border-b border-[var(--line)] lg:min-h-0 lg:min-w-0 lg:w-[var(--editor-split)] lg:shrink-0 lg:grow-0 lg:border-b-0 lg:overflow-hidden">
           <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] px-4 py-3 sm:px-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Markdown
@@ -135,7 +233,46 @@ export default function MarkdownWorkspace() {
           />
         </section>
 
-        <section className="flex min-h-[70dvh] flex-col bg-[var(--preview-bg)] lg:min-h-0">
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_SPLIT}
+          aria-valuemax={MAX_SPLIT}
+          aria-valuenow={Math.round(splitPercent)}
+          aria-label="Resize editor and preview"
+          tabIndex={0}
+          onKeyDown={handleSplitKeyDown}
+          onPointerDown={handleSplitPointerDown}
+          onPointerMove={handleSplitPointerMove}
+          onPointerUp={handleSplitPointerUp}
+          onPointerCancel={handleSplitPointerUp}
+          className={`relative hidden w-3 shrink-0 cursor-col-resize touch-none items-stretch justify-center lg:flex ${
+            isDraggingSplit
+              ? "bg-[var(--accent)]/15"
+              : "bg-transparent hover:bg-[var(--accent)]/10"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute inset-y-0 left-1/2 w-px -translate-x-1/2 ${
+              isDraggingSplit ? "bg-[var(--accent)]" : "bg-[var(--line)]"
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute top-1/2 left-1/2 flex h-10 w-3 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface)] shadow-sm ${
+              isDraggingSplit ? "border-[var(--accent)]" : ""
+            }`}
+          >
+            <span className="flex flex-col gap-0.5">
+              <span className="h-0.5 w-0.5 rounded-full bg-[var(--muted)]" />
+              <span className="h-0.5 w-0.5 rounded-full bg-[var(--muted)]" />
+              <span className="h-0.5 w-0.5 rounded-full bg-[var(--muted)]" />
+            </span>
+          </span>
+        </div>
+
+        <section className="flex min-h-[70dvh] w-full flex-col bg-[var(--preview-bg)] lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-hidden">
           <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] px-4 py-3 sm:px-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
               Preview
