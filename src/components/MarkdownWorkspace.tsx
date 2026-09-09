@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 import rehypeSanitize from "rehype-sanitize";
 import { DEFAULT_MARKDOWN } from "@/lib/default-markdown";
+import { preserveExtraBlankLines } from "@/lib/preserve-blank-lines";
 import {
   downloadPreviewPdf,
   type ExportProgress,
@@ -12,6 +14,7 @@ import {
 import ExportProgressModal from "@/components/ExportProgressModal";
 
 const MARKDOWN_STORAGE_KEY = "markdowntopdf:content";
+const remarkPlugins = [remarkGfm, remarkBreaks];
 
 export default function MarkdownWorkspace() {
   const [markdown, setMarkdown] = useState(DEFAULT_MARKDOWN);
@@ -24,6 +27,10 @@ export default function MarkdownWorkspace() {
   });
   const [error, setError] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const previewMarkdown = useMemo(
+    () => preserveExtraBlankLines(markdown),
+    [markdown],
+  );
 
   useEffect(() => {
     try {
@@ -142,10 +149,10 @@ export default function MarkdownWorkspace() {
             >
               {markdown.trim() ? (
                 <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
+                  remarkPlugins={remarkPlugins}
                   rehypePlugins={[rehypeSanitize]}
                 >
-                  {markdown}
+                  {previewMarkdown}
                 </ReactMarkdown>
               ) : (
                 <p className="text-[var(--muted)] italic">
