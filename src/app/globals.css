@@ -139,6 +139,11 @@ body {
   white-space: break-spaces;
   overflow-wrap: anywhere;
   word-break: break-word;
+  display: inline-block;
+  vertical-align: baseline;
+  line-height: 1.35;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .markdown-body pre {
@@ -155,6 +160,8 @@ body {
 }
 
 .markdown-body pre code {
+  display: inline;
+  vertical-align: baseline;
   background: transparent;
   padding: 0;
   color: inherit;
@@ -163,6 +170,8 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
+  box-decoration-break: unset;
+  -webkit-box-decoration-break: unset;
 }
 
 .markdown-body table {
